@@ -58,7 +58,8 @@ git checkout -b feature/add-delete
 检查一下自己在哪条分支：
 
 ```bash
-git branch          # 带 * 的就是当前分支
+git branch                 # 带 * 的就是当前分支
+git branch --show-current  # 只打印当前分支名（注意是 --show-current，只有一个连字符）
 ```
 
 > **为什么先 pull 再建分支？** 如果同事已经往 main 推了新提交，你没拉就分叉，后面合并容易撞车。先同步再分叉，是最省事的习惯。
@@ -73,18 +74,19 @@ git branch          # 带 * 的就是当前分支
 # 1) 先看当前工作区状态：哪些文件改了、哪些没被跟踪
 git status
 
-# 2) 动手改文件（用编辑器打开 todo.py 加个 delete 方法，或改 README.md 都行）
-#    改完再 status 一次，能看到文件变成红色「已修改」
+# 2) 动手改文件：改代码、改 README，或者干脆新建几个 .md 文档都算「改动」
+#    改完再 status 一次：改过的文件显示红色「已修改」，新建的文件显示红色「未跟踪」
+#    新建文件是 Git 里另一种常见状态，正好一并练到
 
 # 3) 把要提交的变化放进暂存区
 git add todo.py              # 只暂存某一个文件
-git add .                    # 或者一次性暂存全部变化
+git add .                    # 或者一次性暂存全部变化（含新建文件）
 
 # 4) 提交：给这次改动拍个快照，存进分支历史
 git commit -m "feat: 支持删除待办"
 ```
 
-提交信息有个约定俗成的写法，`feat:` 表新功能、`fix:` 表修 bug、`docs:` 表改文档，一眼能看出这次干了啥。
+只加文档、没动功能时，用 `docs:` 开头即可，比如 `git commit -m "docs: 学习 github 第一天"`。提交信息有个约定俗成的写法，`feat:` 表新功能、`fix:` 表修 bug、`docs:` 表改文档，一眼能看出这次干了啥。
 
 想看看到底改了哪些行，用这两个：
 
@@ -110,9 +112,16 @@ git log --oneline   # 一行一条，简洁
 ```bash
 # 第一次推这条分支要带 -u，建立本地分支与远程分支的追踪关系
 git push -u origin feature/add-delete
+
+# 更省心的写法：用 HEAD 指代「当前所在分支」，不用手打分支名，杜绝拼错
+git push -u origin HEAD
 ```
 
 推完去 GitHub 网页，点分支切换下拉框，能看到 `feature/add-delete` 这条新分支，点进去能看到你刚提交的文件和提交说明，就成功了。
+
+> **实战踩坑：`error: src refspec ... does not match any`**
+> 这句的意思是「本地找不到你写的这条分支」。绝大多数情况是**分支名敲错了**——比如把 `delete` 拼成 `detele`，或把 `--show-current` 写成 `--show--current`。Git 对分支名一个字母都不容错。
+> 排查顺序：先 `git branch --show-current` 看真实分支名，再逐字重敲；或者直接 `git push -u origin HEAD` 让 Git 自己认当前分支，绕开手打。另一种少见原因是这条分支还没 `commit` 过（空分支没有可推的引用），先提交再推即可。
 
 之后这条分支再有新提交，直接敲：
 
@@ -122,22 +131,99 @@ git push
 
 ---
 
+## 第 4 步：创建 Pull Request（PR）
+
+PR 是「请求把功能分支合并进 main」的正式申请，也是团队做代码审查的入口。分支推上去之后，去 GitHub 网页操作即可（本机没装 `gh` CLI，网页版完全够用）：
+
+1. 打开 `https://github.com/CestbonHH/codePush` → 顶部 `Pull requests` → `New pull request`。
+2. **源分支（compare）** 选 `feature/add-delete`，**目标分支（base）** 选 `main`。
+3. 填标题和描述：写清**变更摘要**（这次加了什么）、**解决的问题**；如果关联了 Issue，描述里写 `Closes #编号` 会自动关联并关闭它。
+4. 如果改动还没做完、只想早点听反馈，点 `Compare & pull request` 旁的 **Draft** 下拉，标成草稿 PR，之后准备好再 `Ready for review`。
+5. 点 `Create pull request` 完成。
+
+> 提醒：PR 建得出来，前提是远程已经有 `feature/add-delete` 这条分支（第 3 步 push 成功）。
+
+---
+
+## 第 5 步：代码审查与 CI 检查
+
+PR 创建后，理想流程是「同事留评论 + CI 自动跑测试/构建，全绿才允许合并」。但这个仓库是**单人练习场**：`Actions` 里目前 **0 条工作流**，也没有其他 reviewer，所以「等审查通过、等检查变绿」在这里不会凭空发生。想真体验，自己把这两样补上：
+
+**① 造一个能跑出绿勾的最小 CI**
+
+在项目根目录新建 `.github/workflows/ci.yml`（目录要手动建），内容如下：
+
+```yaml
+name: CI
+
+on:
+  push:
+  pull_request:
+
+jobs:
+  check:
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-python@v5
+        with:
+          python-version: '3.13'
+      - name: 语法检查
+        run: python -m compileall -q .
+      - name: 冒烟测试
+        run: printf 'add 测试\nlist\nquit\n' | python main.py
+```
+
+提交并推送这个文件（照第 2、3 步走：`git add .` → `git commit -m "ci: 添加最小检查"` → `git push`），然后到 GitHub 的 `Actions` 标签就能看到它跑起来，成功后是一条绿色对勾。之后每次 push 或建 PR 都会自动触发。
+
+**② 走一遍审查动作**
+
+PR 页面 → `Conversation` 里给自己留一条 comment，或点 `Files changed` 对某一行发起 review comment，再 `Approve`，把「审查 → 通过」这个动作亲手过一遍。
+
+> 真实团队里，「审查通过 + CI 全绿」通常由分支保护规则强制卡住，缺一不可合并；个人仓库可到 Settings → Branches 里加保护规则体验这套门禁。
+
+---
+
+## 第 6 步：合并与清理
+
+审查和 CI 都过关后，在 PR 页面底部点 `Merge pull request`，选合并方式：
+
+| 合并方式 | 效果 | 适用 |
+| --- | --- | --- |
+| **Squash and merge** | 把分支上多个提交压成 1 个，main 历史线性整洁 | 功能分支提交零碎时最常用 |
+| **Create a merge commit** | 保留完整分支与合并轨迹 | 需要追溯分支历史时 |
+| **Rebase and merge** | 把提交逐个接到 main 顶端，不产生合并节点 | 追求干净线性历史 |
+
+合并后 GitHub 会提示删除源分支，点 `Delete branch` 清理；本地也顺手删掉已合并的分支：
+
+```bash
+git checkout main        # 先切回 main
+git pull origin main     # 拉下刚合并的结果
+git branch -d feature/add-delete   # 删除本地已合并分支（-D 是强制删未合并的）
+```
+
+至此，一次完整的「同步 → 建分支 → 改存提 → 推送 → PR → 审查/CI → 合并清理」协作闭环就走完了。
+
+---
+
 ## 速查表
 
 | 你想做的事 | 命令 |
 | --- | --- |
 | 看当前状态 | `git status` |
 | 看分支 / 切换分支 | `git branch` / `git checkout <分支名>` |
+| 只看当前分支名 | `git branch --show-current` |
 | 从当前分支新建并切换 | `git checkout -b <分支名>` |
 | 拉最新代码 | `git pull origin main` |
 | 暂存文件 | `git add <文件>` 或 `git add .` |
 | 提交 | `git commit -m "说明"` |
-| 推送分支 | `git push -u origin <分支名>` |
+| 推送分支 | `git push -u origin <分支名>`，或 `git push -u origin HEAD` |
 | 看提交历史 | `git log --oneline` |
 | 看未暂存改动 | `git diff` |
+| 删除已合并的本地分支 | `git branch -d <分支名>` |
 
 ## 一句话记住整个流程
 
-> `git pull` → `git checkout -b` → 改代码 → `git add` → `git commit` → `git push`。
+> `git pull` → `git checkout -b` → 改代码/建文件 → `git add` → `git commit` → `git push` → 网页建 PR → 审查/CI → 合并删分支。
 
 顺序别反，main 别动，遇到冲突先 `git status` 看清楚再处理，基本就不会出乱子。
